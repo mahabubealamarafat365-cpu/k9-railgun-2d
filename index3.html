@@ -1,0 +1,1947 @@
+<!-- Copyright (c) 2026 Arafat. All rights reserved. -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>K9-RAILGUN // SIM_V0.4</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;800&family=Orbitron:wght@700;900&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --neon-cyan: #00f3ff;
+            --neon-amber: #ffaa00;
+            --neon-magenta: #ff007f;
+            --neon-lime: #39ff14;
+            --bg-dark: #07090f;
+        }
+
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: var(--bg-dark);
+            color: #e2f1f8;
+            font-family: 'JetBrains Mono', monospace;
+            overflow: hidden;
+            touch-action: none;
+        }
+
+        .font-display {
+            font-family: 'Orbitron', sans-serif;
+        }
+
+        /* Subtle CRT Scanline & Vignette */
+        .crt-overlay {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 40;
+            background:
+                linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.22) 50%),
+                radial-gradient(circle at center, transparent 62%, rgba(0, 0, 0, 0.72) 100%);
+            background-size: 100% 3px, 100% 100%;
+        }
+
+        /* Custom Range Sliders for Dev Sandbox Drawer */
+        input[type="range"].cyber-slider {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100%;
+            height: 6px;
+            background: #131b2e;
+            border-radius: 999px;
+            border: 1px solid rgba(0, 243, 255, 0.35);
+            outline: none;
+        }
+
+        input[type="range"].cyber-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: var(--neon-cyan);
+            cursor: pointer;
+            box-shadow: 0 0 10px var(--neon-cyan);
+        }
+
+        input[type="range"].cyber-slider-amber::-webkit-slider-thumb {
+            background: var(--neon-amber);
+            box-shadow: 0 0 10px var(--neon-amber);
+        }
+
+        .cursor-blink::after {
+            content: '▋';
+            animation: blink 0.85s infinite;
+            color: var(--neon-lime);
+            margin-left: 3px;
+        }
+
+        @keyframes blink {
+            0%, 49% { opacity: 1; }
+            50%, 100% { opacity: 0; }
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            cursor: crosshair;
+        }
+    </style>
+</head>
+<body class="relative w-full h-full overflow-hidden">
+
+    <!-- CRT Overlay -->
+    <div class="crt-overlay"></div>
+
+    <!-- Main Simulation Canvas -->
+    <canvas id="simCanvas"></canvas>
+
+    <!-- TOP HUD & BUGGED DEV LIVE PROMPT TERMINAL -->
+    <div class="fixed inset-x-0 top-0 z-20 p-2 sm:p-3 flex flex-col gap-2 pointer-events-none">
+
+        <!-- Main Telemetry Bar -->
+        <div class="flex flex-wrap items-center justify-between gap-2 bg-[#0a0e1a]/85 border border-cyan-500/40 rounded-xl px-3 py-2 backdrop-blur-md shadow-[0_0_24px_rgba(0,243,255,0.12)]">
+
+            <!-- Left: K9 Unit Status -->
+            <div class="flex items-center gap-3 sm:gap-5">
+                <div class="flex items-center gap-2">
+                    <div class="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-pulse shadow-[0_0_10px_#00f3ff]"></div>
+                    <div>
+                        <div class="font-display text-xs sm:text-sm font-black tracking-wider text-white">K9-UNIT // 04</div>
+                        <div id="stanceBadge" class="text-[10px] font-bold text-cyan-300">STANCE: MOBILE</div>
+                    </div>
+                </div>
+
+                <!-- Integrity Bar -->
+                <div class="flex flex-col">
+                    <div class="flex justify-between text-[10px] font-bold text-cyan-300 mb-0.5">
+                        <span>CHASSIS</span>
+                        <span id="hpText">100%</span>
+                    </div>
+                    <div class="w-24 sm:w-32 h-2 bg-gray-950 rounded-full overflow-hidden border border-cyan-500/40">
+                        <div id="hpBar" class="h-full bg-gradient-to-r from-cyan-400 to-emerald-400 transition-all duration-150" style="width: 100%;"></div>
+                    </div>
+                </div>
+
+                <!-- Capacitor / Heat Bar -->
+                <div class="flex flex-col">
+                    <div class="flex justify-between text-[10px] font-bold text-amber-300 mb-0.5">
+                        <span id="capLabel">CAPACITOR</span>
+                        <span id="capText">0%</span>
+                    </div>
+                    <div class="w-24 sm:w-36 h-2 bg-gray-950 rounded-full overflow-hidden border border-amber-500/40">
+                        <div id="capBar" class="h-full bg-gradient-to-r from-amber-400 via-orange-500 to-rose-500 transition-all duration-75" style="width: 0%;"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Center: Telemetry Counters -->
+            <div class="hidden md:flex items-center gap-5">
+                <div class="text-center">
+                    <div class="text-[9px] text-gray-400 uppercase">Targets Scrapped</div>
+                    <div id="killsText" class="font-display text-base font-black text-amber-400">00</div>
+                </div>
+                <div class="text-center">
+                    <div class="text-[9px] text-gray-400 uppercase">Recoil Impulse</div>
+                    <div id="recoilStatText" class="font-display text-base font-black text-cyan-300">1.0x</div>
+                </div>
+                <div class="text-center">
+                    <div class="text-[9px] text-gray-400 uppercase">Gravity</div>
+                    <div id="gravStatText" class="font-display text-base font-black text-fuchsia-300">1.0G</div>
+                </div>
+            </div>
+
+            <!-- Right: Mode & Dev Console Controls -->
+            <div class="flex items-center gap-1.5 sm:gap-2 pointer-events-auto">
+                <button id="waveToggleBtn" class="px-2.5 py-1.5 rounded-lg text-[10px] sm:text-xs font-bold border border-amber-400/60 bg-amber-950/50 text-amber-300 hover:bg-amber-400 hover:text-black transition">
+                    COMBAT WAVES: ON
+                </button>
+                <button id="spawnWaveBtn" class="px-2.5 py-1.5 rounded-lg text-[10px] sm:text-xs font-bold border border-cyan-400/60 bg-cyan-950/50 text-cyan-300 hover:bg-cyan-400 hover:text-black transition">
+                    + SPAWN TARGETS
+                </button>
+                <button id="toggleDevDrawerBtn" class="px-2.5 py-1.5 rounded-lg text-[10px] sm:text-xs font-bold border border-lime-400/70 bg-lime-950/60 text-lime-300 hover:bg-lime-400 hover:text-black transition">
+                    DEV SANDBOX
+                </button>
+                <button id="muteBtn" class="px-2 py-1.5 rounded-lg text-[10px] sm:text-xs font-bold border border-gray-600 bg-gray-900/80 text-gray-300 hover:border-white transition">
+                    SFX: ON
+                </button>
+            </div>
+        </div>
+
+        <!-- Live Bugged Dev Prompt Feed -->
+        <div class="flex items-center justify-between gap-2 bg-[#060911]/90 border-l-4 border-lime-400 rounded-r-xl px-3 py-1.5 shadow-[0_0_15px_rgba(57,255,20,0.12)]">
+            <div class="flex items-center gap-2 overflow-hidden">
+                <span class="px-1.5 py-0.5 text-[10px] font-extrabold bg-lime-400 text-black rounded shrink-0">BUGGED_DEV &gt; GEMINI 4 NEON</span>
+                <p id="devPromptText" class="text-xs sm:text-sm text-lime-300 truncate cursor-blink font-mono">
+                    "yo gemini 4 neon, simulate a robot dog with an unreasonably huge railgun on its back"
+                </p>
+            </div>
+            <div class="flex items-center gap-2 shrink-0 pointer-events-auto">
+                <button id="triggerDevBugBtn" class="px-2 py-0.5 rounded text-[10px] font-bold bg-fuchsia-600/30 border border-fuchsia-400 text-fuchsia-200 hover:bg-fuchsia-500 hover:text-black transition">
+                    NEXT DEV PROMPT ↻
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- DEV CONSOLE / SANDBOX SLIDERS DRAWER -->
+    <div id="devDrawer" class="fixed right-3 top-28 z-30 w-72 sm:w-80 bg-[#090d18]/95 border border-lime-400/60 rounded-2xl p-4 shadow-[0_0_35px_rgba(0,0,0,0.85)] backdrop-blur-md hidden">
+        <div class="flex items-center justify-between border-b border-gray-800 pb-2 mb-3">
+            <span class="font-display text-xs font-black text-lime-400 tracking-wider">// LIVE KERNEL TUNING</span>
+            <button id="closeDevDrawerBtn" class="text-xs text-gray-400 hover:text-white px-1.5">✕</button>
+        </div>
+
+        <div class="space-y-3.5 text-xs">
+            <div>
+                <div class="flex justify-between mb-1">
+                    <span class="text-cyan-300 font-bold">NEWTONIAN RECOIL</span>
+                    <span id="recoilValLabel" class="text-white font-bold">1.0x</span>
+                </div>
+                <input id="recoilSlider" type="range" min="0" max="5" step="0.25" value="1" class="cyber-slider">
+            </div>
+
+            <div>
+                <div class="flex justify-between mb-1">
+                    <span class="text-amber-300 font-bold">RAILGUN OUTPUT</span>
+                    <span id="powerValLabel" class="text-white font-bold">1.0x</span>
+                </div>
+                <input id="powerSlider" type="range" min="0.5" max="3" step="0.25" value="1" class="cyber-slider cyber-slider-amber">
+            </div>
+
+            <div>
+                <div class="flex justify-between mb-1">
+                    <span class="text-fuchsia-300 font-bold">WORLD GRAVITY</span>
+                    <span id="gravValLabel" class="text-white font-bold">1.0G</span>
+                </div>
+                <input id="gravSlider" type="range" min="0.2" max="2.0" step="0.1" value="1.0" class="cyber-slider">
+            </div>
+
+            <div class="pt-2 border-t border-gray-800 grid grid-cols-2 gap-2">
+                <button id="spawnCratesBtn" class="py-1.5 px-2 rounded-lg bg-cyan-950/70 border border-cyan-500/50 text-cyan-200 font-bold hover:bg-cyan-500 hover:text-black transition">
+                    + CRATES / TNT
+                </button>
+                <button id="spawnDronesBtn" class="py-1.5 px-2 rounded-lg bg-rose-950/70 border border-rose-500/50 text-rose-200 font-bold hover:bg-rose-500 hover:text-black transition">
+                    + ROGUE DRONES
+                </button>
+                <button id="repairK9Btn" class="py-1.5 px-2 rounded-lg bg-emerald-950/70 border border-emerald-500/50 text-emerald-200 font-bold hover:bg-emerald-500 hover:text-black transition">
+                    REPAIR K9
+                </button>
+                <button id="resetArenaBtn" class="py-1.5 px-2 rounded-lg bg-gray-900 border border-gray-600 text-gray-300 font-bold hover:bg-white hover:text-black transition">
+                    CLEAR DEBRIS
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- BOTTOM CONTROLS LEGEND & MOBILE TOUCH BAR -->
+    <div class="fixed inset-x-0 bottom-2 z-20 px-3 flex flex-col sm:flex-row items-center justify-between gap-2 pointer-events-none">
+        <div class="bg-[#090d18]/80 border border-gray-800 rounded-xl px-3 py-1.5 text-[10px] sm:text-xs text-gray-300 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 backdrop-blur-sm">
+            <span><strong class="text-cyan-400">[A/D]</strong> Trot/Sprint</span>
+            <span><strong class="text-cyan-400">[W/SPACE]</strong> Jump / Jet</span>
+            <span><strong class="text-amber-400">[S/DOWN]</strong> Anchor Claws (Brace Recoil)</span>
+            <span><strong class="text-fuchsia-400">[SHIFT]</strong> Hydro-Dash</span>
+            <span><strong class="text-lime-400">[HOLD LMB]</strong> Charge Railgun</span>
+            <span><strong class="text-rose-400">[R]</strong> Vent Heat</span>
+        </div>
+
+        <!-- Touch Action Buttons for Mobile/Tablet -->
+        <div id="mobileControls" class="flex items-center gap-2 pointer-events-auto sm:hidden">
+            <button id="mLeftBtn" class="w-11 h-11 rounded-xl bg-cyan-950/80 border border-cyan-400 text-cyan-200 font-bold">◀</button>
+            <button id="mRightBtn" class="w-11 h-11 rounded-xl bg-cyan-950/80 border border-cyan-400 text-cyan-200 font-bold">▶</button>
+            <button id="mJumpBtn" class="px-3 h-11 rounded-xl bg-cyan-950/80 border border-cyan-400 text-cyan-200 text-xs font-bold">JUMP</button>
+            <button id="mBraceBtn" class="px-3 h-11 rounded-xl bg-amber-950/80 border border-amber-400 text-amber-200 text-xs font-bold">BRACE</button>
+            <button id="mFireBtn" class="px-3 h-11 rounded-xl bg-rose-950/80 border border-rose-400 text-rose-200 text-xs font-bold">CHARGE</button>
+        </div>
+    </div>
+
+    <!-- INTRO / BOOT OVERLAY -->
+    <div id="bootOverlay" class="fixed inset-0 z-30 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+        <div class="max-w-xl w-full bg-[#090d18]/95 border-2 border-cyan-400/70 rounded-2xl p-6 sm:p-8 shadow-[0_0_50px_rgba(0,243,255,0.25)] text-center">
+            <div class="inline-block px-3 py-1 mb-3 rounded-full bg-amber-500/20 border border-amber-400 text-amber-300 text-xs font-bold tracking-widest">
+                GEMINI 4 NEON // PHYSICS & IK SANDBOX
+            </div>
+            <h1 class="font-display text-3xl sm:text-4xl font-black text-white tracking-wider mb-2">
+                K9-RAILGUN <span class="text-cyan-400">// SIM_V0.4</span>
+            </h1>
+            <p class="text-xs sm:text-sm text-gray-300 mb-5 leading-relaxed">
+                Articulated quadruped robotics testbed equipped with a dorsal hyper-velocity electromagnetic railgun. Master <span class="text-amber-300 font-bold">recoil bracing</span>, <span class="text-cyan-300 font-bold">railgun-jumping</span>, and survive chaotic live prompts from the <span class="text-lime-400 font-bold">Bugged Dev</span>.
+            </p>
+
+            <div class="bg-black/80 border border-lime-500/40 rounded-xl p-3 mb-6 text-left text-xs text-lime-300 font-mono space-y-1">
+                <div class="text-gray-500">// PROMPT LOG [04:19 AM]:</div>
+                <div>&gt; bugged_dev: "yo gemini 4 neon, build a robo-dog with a huge railgun on its back"</div>
+                <div>&gt; bugged_dev: "give it real IK legs and absurd Newtonian recoil physics"</div>
+            </div>
+
+            <button id="startSimBtn" class="w-full py-3.5 px-6 rounded-xl font-display font-black text-base tracking-widest bg-cyan-400 text-black hover:bg-white shadow-[0_0_25px_rgba(0,243,255,0.6)] transition cursor-pointer">
+                BOOT SIMULATION
+            </button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * K9-RAILGUN // SIM_V0.4
+         * Procedural 2-Bone Quadruped IK, Newtonian Railgun Physics, Destructible Arena & Web Audio Synth
+         */
+
+        // ==========================================
+        // 1. PROCEDURAL WEB AUDIO SYNTHESIZER
+        // ==========================================
+        class RailgunAudio {
+            constructor() {
+                this.ctx = null;
+                this.muted = false;
+                this.chargeOsc = null;
+                this.chargeGain = null;
+            }
+
+            init() {
+                if (!this.ctx) {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    this.ctx = new AudioCtx();
+                }
+                if (this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+            }
+
+            toggleMute() {
+                this.muted = !this.muted;
+                if (this.muted) this.stopCharge();
+                return this.muted;
+            }
+
+            updateCharge(chargeRatio) {
+                if (this.muted || !this.ctx || chargeRatio <= 0.02) {
+                    this.stopCharge();
+                    return;
+                }
+                const now = this.ctx.currentTime;
+                if (!this.chargeOsc) {
+                    this.chargeOsc = this.ctx.createOscillator();
+                    this.chargeGain = this.ctx.createGain();
+                    this.chargeOsc.type = 'sawtooth';
+                    this.chargeOsc.frequency.setValueAtTime(110, now);
+                    this.chargeGain.gain.setValueAtTime(0.01, now);
+                    this.chargeOsc.connect(this.chargeGain);
+                    this.chargeGain.connect(this.ctx.destination);
+                    this.chargeOsc.start(now);
+                }
+                const targetFreq = 120 + Math.pow(chargeRatio, 1.6) * 950;
+                this.chargeOsc.frequency.setTargetAtTime(targetFreq, now, 0.03);
+                this.chargeGain.gain.setTargetAtTime(0.03 + chargeRatio * 0.07, now, 0.03);
+            }
+
+            stopCharge() {
+                if (this.chargeOsc) {
+                    try {
+                        this.chargeOsc.stop();
+                        this.chargeOsc.disconnect();
+                    } catch (e) {}
+                    this.chargeOsc = null;
+                    this.chargeGain = null;
+                }
+            }
+
+            playRailgunBoom(power = 1.0) {
+                this.stopCharge();
+                if (this.muted || !this.ctx) return;
+                const now = this.ctx.currentTime;
+
+                // Sub-bass electromagnetic punch
+                const sub = this.ctx.createOscillator();
+                const subGain = this.ctx.createGain();
+                sub.type = 'sine';
+                sub.frequency.setValueAtTime(160 + power * 60, now);
+                sub.frequency.exponentialRampToValueAtTime(28, now + 0.45);
+                subGain.gain.setValueAtTime(0.35 * Math.min(1.4, power), now);
+                subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+                sub.connect(subGain);
+                subGain.connect(this.ctx.destination);
+                sub.start(now);
+                sub.stop(now + 0.48);
+
+                // Hyper-velocity crackle burst
+                const duration = 0.35;
+                const bufferSize = this.ctx.sampleRate * duration;
+                const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) {
+                    data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufferSize, 1.5);
+                }
+                const noise = this.ctx.createBufferSource();
+                noise.buffer = buffer;
+
+                const filter = this.ctx.createBiquadFilter();
+                filter.type = 'bandpass';
+                filter.frequency.setValueAtTime(1400, now);
+                filter.frequency.exponentialRampToValueAtTime(220, now + duration);
+
+                const nGain = this.ctx.createGain();
+                nGain.gain.setValueAtTime(0.28, now);
+                nGain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+                noise.connect(filter);
+                filter.connect(nGain);
+                nGain.connect(this.ctx.destination);
+                noise.start(now);
+            }
+
+            playStep(braced = false) {
+                if (this.muted || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(braced ? 110 : 210 + Math.random() * 40, now);
+                osc.frequency.exponentialRampToValueAtTime(45, now + 0.045);
+                gain.gain.setValueAtTime(braced ? 0.09 : 0.045, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.045);
+            }
+
+            playVentHiss() {
+                if (this.muted || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                const duration = 0.32;
+                const bufferSize = this.ctx.sampleRate * duration;
+                const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) {
+                    data[i] = (Math.random() * 2 - 1) * (1 - i / bufferSize);
+                }
+                const noise = this.ctx.createBufferSource();
+                noise.buffer = buffer;
+
+                const filter = this.ctx.createBiquadFilter();
+                filter.type = 'highpass';
+                filter.frequency.setValueAtTime(2200, now);
+
+                const gain = this.ctx.createGain();
+                gain.gain.setValueAtTime(0.14, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+                noise.connect(filter);
+                filter.connect(gain);
+                gain.connect(this.ctx.destination);
+                noise.start(now);
+            }
+
+            playExplosion() {
+                if (this.muted || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                const duration = 0.35;
+                const bufferSize = this.ctx.sampleRate * duration;
+                const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) {
+                    data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufferSize, 2);
+                }
+                const noise = this.ctx.createBufferSource();
+                noise.buffer = buffer;
+
+                const filter = this.ctx.createBiquadFilter();
+                filter.type = 'lowpass';
+                filter.frequency.setValueAtTime(520, now);
+                filter.frequency.exponentialRampToValueAtTime(60, now + duration);
+
+                const gain = this.ctx.createGain();
+                gain.gain.setValueAtTime(0.24, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+                noise.connect(filter);
+                filter.connect(gain);
+                gain.connect(this.ctx.destination);
+                noise.start(now);
+            }
+        }
+
+        const audio = new RailgunAudio();
+
+        // ==========================================
+        // 2. CANVAS, TERRAIN & SIMULATION PARAMETERS
+        // ==========================================
+        const canvas = document.getElementById('simCanvas');
+        const ctx = canvas.getContext('2d');
+
+        let width = window.innerWidth;
+        let height = window.innerHeight;
+
+        function resizeCanvas() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width;
+            canvas.height = height;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        // Procedural Terrain Profile (Testing Facility Floor with Ramps & Platforms)
+        function getTerrainHeight(x) {
+            const base = height - 86;
+            const normX = x / Math.max(800, width);
+            // Smooth undulating ramps + elevated test bunker steps
+            const wave1 = Math.sin(normX * Math.PI * 3.0) * 26;
+            const wave2 = Math.cos(normX * Math.PI * 7.0) * 10;
+            // Elevated ramp on the right side for railgun-jump testing
+            const rightRamp = x > width * 0.68 ? -Math.min(75, (x - width * 0.68) * 0.35) : 0;
+            return base + wave1 + wave2 + rightRamp;
+        }
+
+        function getTerrainNormal(x) {
+            const eps = 4;
+            const hL = getTerrainHeight(x - eps);
+            const hR = getTerrainHeight(x + eps);
+            const angle = Math.atan2(hR - hL, eps * 2);
+            return { angle, nx: Math.sin(angle), ny: -Math.cos(angle) };
+        }
+
+        const sim = {
+            started: false,
+            combatWaves: true,
+            recoilMult: 1.0,
+            powerMult: 1.0,
+            gravityMult: 1.0,
+            baseGravity: 1450,
+            screenShake: 0,
+            hitStop: 0,
+            kills: 0,
+            waveTimer: 4.0,
+            devPromptTimer: 16.0,
+            devPromptIndex: 0
+        };
+
+        const DEV_PROMPTS = [
+            {
+                text: '"yo gemini 4 neon, simulate a robot dog with an unreasonably huge railgun on its back"',
+                apply: () => {}
+            },
+            {
+                text: '"make the Newtonian recoil 300% stronger lmao let the dog fly"',
+                apply: () => { setSliderValues(3.0, sim.powerMult, sim.gravityMult); }
+            },
+            {
+                text: '"spawning destructible physics crates & volatile plasma barrels in the test pit!"',
+                apply: () => { spawnSandboxProps(5); }
+            },
+            {
+                text: '"enable low-gravity lunar testbed mode (0.4G) — try railgun-jumping now!"',
+                apply: () => { setSliderValues(sim.recoilMult, sim.powerMult, 0.4); }
+            },
+            {
+                text: '"overclock the railgun capacitor to 2.2x output! watch the heat sink!"',
+                apply: () => { setSliderValues(1.5, 2.2, 1.0); }
+            },
+            {
+                text: '"deploying rogue security drones! brace claws with [S] before firing!"',
+                apply: () => { spawnRogueDrones(3); }
+            }
+        ];
+
+        // ==========================================
+        // 3. QUADRUPED K9 ROBOT WITH 2-BONE IK
+        // ==========================================
+        const k9 = {
+            x: width * 0.28,
+            y: height - 160,
+            vx: 0,
+            vy: 0,
+            facing: 1, // 1 = right, -1 = left
+            bodyPitch: 0,
+            targetPitch: 0,
+            rideHeight: 54,
+            grounded: false,
+            jumpsLeft: 2,
+            bracing: false,
+            dashTimer: 0,
+            dashCooldown: 0,
+            hp: 100,
+            maxHp: 100,
+
+            // Railgun state
+            turretAngle: 0,
+            turretRecoilOffset: 0,
+            charging: false,
+            charge: 0, // 0 to 1
+            heat: 0,   // 0 to 100
+            overheated: false,
+
+            // Animation timers
+            gaitPhase: 0,
+            tailPhase: 0,
+            invulnTimer: 0,
+
+            // 4 Legs: Front-Right, Front-Left, Rear-Right, Rear-Left
+            legs: [
+                { id: 'FR', isFront: true,  isRight: true,  hipOffsetX: 30,  footX: 0, footY: 0, stepStartX: 0, stepStartY: 0, stepTargetX: 0, stepTargetY: 0, stepProgress: 1, stepping: false },
+                { id: 'FL', isFront: true,  isRight: false, hipOffsetX: 24,  footX: 0, footY: 0, stepStartX: 0, stepStartY: 0, stepTargetX: 0, stepTargetY: 0, stepProgress: 1, stepping: false },
+                { id: 'RR', isFront: false, isRight: true,  hipOffsetX: -30, footX: 0, footY: 0, stepStartX: 0, stepStartY: 0, stepTargetX: 0, stepTargetY: 0, stepProgress: 1, stepping: false },
+                { id: 'RL', isFront: false, isRight: false, hipOffsetX: -36, footX: 0, footY: 0, stepStartX: 0, stepStartY: 0, stepTargetX: 0, stepTargetY: 0, stepProgress: 1, stepping: false }
+            ]
+        };
+
+        function initK9Legs() {
+            k9.legs.forEach((leg, i) => {
+                const wx = k9.x + leg.hipOffsetX * k9.facing + (i % 2 === 0 ? 8 : -8);
+                const wy = getTerrainHeight(wx);
+                leg.footX = wx;
+                leg.footY = wy;
+                leg.stepTargetX = wx;
+                leg.stepTargetY = wy;
+                leg.stepProgress = 1;
+                leg.stepping = false;
+            });
+        }
+
+        // Exact 2-Bone Analytical Inverse Kinematics Solver
+        function solveTwoBoneIK(hipX, hipY, footX, footY, len1, len2, bendDir) {
+            const dx = footX - hipX;
+            const dy = footY - hipY;
+            let dist = Math.hypot(dx, dy);
+            const maxReach = (len1 + len2) * 0.985;
+            const minReach = Math.abs(len1 - len2) + 4;
+            dist = Math.max(minReach, Math.min(maxReach, dist));
+
+            const baseAngle = Math.atan2(dy, dx);
+            const cosAngle = (len1 * len1 + dist * dist - len2 * len2) / (2 * len1 * dist);
+            const clampedCos = Math.max(-1, Math.min(1, cosAngle));
+            const kneeOffsetAngle = Math.acos(clampedCos);
+
+            const jointAngle = baseAngle + kneeOffsetAngle * bendDir;
+            const jointX = hipX + Math.cos(jointAngle) * len1;
+            const jointY = hipY + Math.sin(jointAngle) * len1;
+
+            // Clamp foot position to maxReach if airborne
+            const endX = hipX + Math.cos(baseAngle) * dist;
+            const endY = hipY + Math.sin(baseAngle) * dist;
+
+            return { jointX, jointY, endX, endY };
+        }
+
+        // ==========================================
+        // 4. SANDBOX ENTITIES (CRATES, BARRELS, DRONES, BEAMS)
+        // ==========================================
+        let props = [];      // Physics crates & explosive plasma barrels
+        let drones = [];     // Rogue security drones
+        let beams = [];      // Railgun plasma beams & afterimages
+        let shockwaves = []; // Expanding electromagnetic rings
+        let particles = [];  // Sparks, debris, smoke, shell casings
+        let scorchMarks = []; // Ground/wall plasma burns
+
+        function spawnSandboxProps(count = 4) {
+            for (let i = 0; i < count; i++) {
+                const isBarrel = Math.random() < 0.42;
+                const px = width * (0.45 + Math.random() * 0.48);
+                const py = getTerrainHeight(px) - 80 - Math.random() * 140;
+                props.push({
+                    type: isBarrel ? 'barrel' : 'crate',
+                    x: px,
+                    y: py,
+                    vx: (Math.random() - 0.5) * 40,
+                    vy: 0,
+                    angle: (Math.random() - 0.5) * 0.2,
+                    vAngle: 0,
+                    size: isBarrel ? 20 : 24,
+                    hp: isBarrel ? 30 : 65,
+                    color: isBarrel ? '#ff2a55' : '#00f3ff'
+                });
+            }
+        }
+
+        function spawnRogueDrones(count = 2) {
+            for (let i = 0; i < count; i++) {
+                const fromRight = Math.random() > 0.25;
+                const dx = fromRight ? width + 40 : -40;
+                const dy = 110 + Math.random() * (height * 0.42);
+                drones.push({
+                    x: dx,
+                    y: dy,
+                    vx: 0,
+                    vy: 0,
+                    radius: 20,
+                    hp: 75,
+                    maxHp: 75,
+                    shootTimer: 1.8 + Math.random() * 1.5,
+                    hoverOffset: Math.random() * Math.PI * 2,
+                    dying: false,
+                    deathTimer: 0
+                });
+            }
+        }
+
+        let enemyLasers = [];
+
+        function spawnParticles(x, y, color, count = 15, speed = 260, gravity = true) {
+            for (let i = 0; i < count; i++) {
+                const a = Math.random() * Math.PI * 2;
+                const s = (0.25 + Math.random() * 0.85) * speed;
+                particles.push({
+                    x, y,
+                    vx: Math.cos(a) * s,
+                    vy: Math.sin(a) * s - (gravity ? 80 : 0),
+                    size: 2 + Math.random() * 3.5,
+                    color,
+                    life: 0.35 + Math.random() * 0.45,
+                    maxLife: 0.8,
+                    gravity
+                });
+            }
+        }
+
+        function triggerExplosion(x, y, radius = 140, damage = 120) {
+            audio.playExplosion();
+            sim.screenShake = Math.max(sim.screenShake, 16);
+            shockwaves.push({ x, y, radius: 10, maxRadius: radius, color: '#ff5500', life: 0.35, maxLife: 0.35 });
+            spawnParticles(x, y, '#ffaa00', 26, 380, true);
+            spawnParticles(x, y, '#ff2a55', 18, 280, true);
+
+            // Blast nearby props
+            props.forEach(p => {
+                const dx = p.x - x;
+                const dy = p.y - y;
+                const d = Math.hypot(dx, dy) || 1;
+                if (d < radius * 1.3) {
+                    const force = (1 - d / (radius * 1.3)) * 750;
+                    p.vx += (dx / d) * force;
+                    p.vy += (dy / d) * force - 260;
+                    p.vAngle += (Math.random() - 0.5) * 14;
+                    p.hp -= damage * (1 - d / (radius * 1.3));
+                }
+            });
+
+            // Blast nearby drones
+            drones.forEach(dr => {
+                const dx = dr.x - x;
+                const dy = dr.y - y;
+                const d = Math.hypot(dx, dy) || 1;
+                if (d < radius * 1.2) {
+                    dr.hp -= damage;
+                    dr.vx += (dx / d) * 500;
+                    dr.vy += (dy / d) * 500;
+                }
+            });
+        }
+
+        // ==========================================
+        // 5. RAILGUN FIRING & NEWTONIAN PHYSICS
+        // ==========================================
+        function fireRailgun() {
+            if (k9.overheated || k9.charge < 0.15) {
+                k9.charge = 0;
+                k9.charging = false;
+                audio.stopCharge();
+                return;
+            }
+
+            const power = k9.charge * sim.powerMult;
+            const angle = k9.turretAngle;
+            const dirX = Math.cos(angle);
+            const dirY = Math.sin(angle);
+
+            // Muzzle world position
+            const pivotX = k9.x;
+            const pivotY = k9.y - 18;
+            const barrelLen = 66;
+            const muzzleX = pivotX + dirX * barrelLen;
+            const muzzleY = pivotY + dirY * barrelLen;
+
+            // Compute Raycast Endpoint (Hits Terrain Border or Screen Edge)
+            let endX = muzzleX;
+            let endY = muzzleY;
+            const stepSize = 8;
+            const maxDist = Math.hypot(width, height) * 1.2;
+            let hitTerrain = false;
+
+            for (let d = 0; d < maxDist; d += stepSize) {
+                endX = muzzleX + dirX * d;
+                endY = muzzleY + dirY * d;
+                if (endX < 0 || endX > width || endY < 0) break;
+                if (endY >= getTerrainHeight(endX)) {
+                    hitTerrain = true;
+                    break;
+                }
+            }
+
+            // Visual Beam & Shockwaves
+            beams.push({
+                x1: muzzleX,
+                y1: muzzleY,
+                x2: endX,
+                y2: endY,
+                width: 6 + power * 18,
+                power,
+                life: 0.42,
+                maxLife: 0.42
+            });
+
+            shockwaves.push({
+                x: muzzleX,
+                y: muzzleY,
+                radius: 6,
+                maxRadius: 45 + power * 55,
+                color: '#00f3ff',
+                life: 0.25,
+                maxLife: 0.25
+            });
+
+            if (hitTerrain) {
+                shockwaves.push({
+                    x: endX,
+                    y: endY,
+                    radius: 8,
+                    maxRadius: 65 + power * 70,
+                    color: '#ffaa00',
+                    life: 0.32,
+                    maxLife: 0.32
+                });
+                spawnParticles(endX, endY, '#00f3ff', 22, 360, true);
+                spawnParticles(endX, endY, '#ffaa00', 16, 280, true);
+                scorchMarks.push({ x: endX, y: endY, radius: 14 + power * 16, alpha: 0.85 });
+                if (scorchMarks.length > 24) scorchMarks.shift();
+            }
+
+            spawnParticles(muzzleX, muzzleY, '#00f3ff', 18, 320, false);
+
+            // Piercing Ray-Circle Intersection against Drones & Props
+            const damage = 55 + power * 140;
+            const beamRadius = 14 + power * 12;
+
+            drones.forEach(dr => {
+                if (dr.dying) return;
+                if (lineCircleIntersect(muzzleX, muzzleY, endX, endY, dr.x, dr.y, dr.radius + beamRadius)) {
+                    dr.hp -= damage;
+                    dr.vx += dirX * (450 + power * 550);
+                    dr.vy += dirY * (450 + power * 550);
+                    spawnParticles(dr.x, dr.y, '#ffaa00', 18, 300, true);
+                    sim.hitStop = 0.032;
+                }
+            });
+
+            props.forEach(p => {
+                if (lineCircleIntersect(muzzleX, muzzleY, endX, endY, p.x, p.y, p.size + beamRadius)) {
+                    p.hp -= damage;
+                    p.vx += dirX * (550 + power * 700);
+                    p.vy += dirY * (550 + power * 700) - 140;
+                    p.vAngle += (Math.random() - 0.5) * 18;
+                    spawnParticles(p.x, p.y, p.color, 14, 260, true);
+                    sim.hitStop = 0.025;
+                }
+            });
+
+            // NEWTONIAN RECOIL IMPULSE ON THE K9 UNIT
+            const baseRecoil = 560 * power * sim.recoilMult;
+            const braceFactor = (k9.bracing && k9.grounded) ? 0.12 : 1.0;
+
+            k9.vx -= dirX * baseRecoil * braceFactor;
+            k9.vy -= dirY * baseRecoil * braceFactor;
+
+            if (!k9.bracing || !k9.grounded) {
+                if (baseRecoil * braceFactor > 180) {
+                    k9.grounded = false;
+                }
+            } else {
+                // Ground anchor sparks when absorbing massive recoil!
+                k9.legs.forEach(leg => {
+                    spawnParticles(leg.footX, leg.footY, '#ffaa00', 5, 140, true);
+                });
+            }
+
+            // Turret Slide Kickback & Heat Buildup
+            k9.turretRecoilOffset = 18 + power * 10;
+            k9.heat = Math.min(100, k9.heat + 22 + k9.charge * 36);
+            if (k9.heat >= 100) {
+                k9.overheated = true;
+                audio.playVentHiss();
+            }
+
+            // Camera Shake & Audio
+            sim.screenShake = Math.max(sim.screenShake, 8 + power * 14);
+            audio.playRailgunBoom(power);
+
+            k9.charge = 0;
+            k9.charging = false;
+        }
+
+        function lineCircleIntersect(x1, y1, x2, y2, cx, cy, r) {
+            const dx = x2 - x1;
+            const dy = y2 - y1;
+            const lenSq = dx * dx + dy * dy;
+            if (lenSq === 0) return Math.hypot(cx - x1, cy - y1) <= r;
+            let t = ((cx - x1) * dx + (cy - y1) * dy) / lenSq;
+            t = Math.max(0, Math.min(1, t));
+            const closestX = x1 + t * dx;
+            const closestY = y1 + t * dy;
+            return Math.hypot(cx - closestX, cy - closestY) <= r;
+        }
+
+        // ==========================================
+        // 6. INPUT HANDLING & UI BINDINGS
+        // ==========================================
+        const keys = {};
+        const mouse = { x: width * 0.65, y: height * 0.45, down: false };
+
+        window.addEventListener('keydown', (e) => {
+            keys[e.code] = true;
+
+            if (!sim.started) return;
+
+            if ((e.code === 'KeyW' || e.code === 'ArrowUp' || e.code === 'Space') && !e.repeat) {
+                e.preventDefault();
+                triggerK9Jump();
+            }
+
+            if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && !e.repeat) {
+                triggerK9Dash();
+            }
+
+            if (e.code === 'KeyR' && !e.repeat) {
+                ventRailgunHeat();
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            keys[e.code] = false;
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            mouse.x = e.clientX;
+            mouse.y = e.clientY;
+        });
+
+        canvas.addEventListener('mousedown', (e) => {
+            if (!sim.started) return;
+            if (e.button === 0) {
+                audio.init();
+                mouse.down = true;
+                if (!k9.overheated) k9.charging = true;
+            }
+        });
+
+        window.addEventListener('mouseup', (e) => {
+            if (e.button === 0 && mouse.down) {
+                mouse.down = false;
+                if (k9.charging) {
+                    fireRailgun();
+                }
+            }
+        });
+
+        // Touch aim & fire on canvas
+        canvas.addEventListener('touchstart', (e) => {
+            if (!sim.started) return;
+            const t = e.touches[0];
+            mouse.x = t.clientX;
+            mouse.y = t.clientY;
+            audio.init();
+            if (!k9.overheated) k9.charging = true;
+        }, { passive: true });
+
+        canvas.addEventListener('touchmove', (e) => {
+            const t = e.touches[0];
+            mouse.x = t.clientX;
+            mouse.y = t.clientY;
+        }, { passive: true });
+
+        canvas.addEventListener('touchend', () => {
+            if (k9.charging) fireRailgun();
+        });
+
+        function triggerK9Jump() {
+            if (k9.jumpsLeft > 0) {
+                audio.init();
+                const isDouble = !k9.grounded;
+                k9.vy = isDouble ? -540 : -610;
+                k9.grounded = false;
+                k9.jumpsLeft--;
+                audio.playStep(false);
+                spawnParticles(k9.x, k9.y + 24, isDouble ? '#ff007f' : '#00f3ff', 12, 180, true);
+            }
+        }
+
+        function triggerK9Dash() {
+            if (k9.dashCooldown <= 0) {
+                audio.init();
+                k9.dashTimer = 0.18;
+                k9.dashCooldown = 1.1;
+                k9.vx = k9.facing * 920;
+                k9.vy *= 0.3;
+                audio.playVentHiss();
+                spawnParticles(k9.x, k9.y, '#00f3ff', 16, 240, false);
+            }
+        }
+
+        function ventRailgunHeat() {
+            if (k9.heat > 5) {
+                audio.init();
+                k9.heat = Math.max(0, k9.heat - 55);
+                if (k9.heat === 0) k9.overheated = false;
+                audio.playVentHiss();
+                spawnParticles(k9.x, k9.y - 24, '#ffffff', 16, 150, false);
+            }
+        }
+
+        // UI Controls Wiring
+        document.getElementById('startSimBtn').addEventListener('click', () => {
+            audio.init();
+            sim.started = true;
+            document.getElementById('bootOverlay').classList.add('hidden');
+            initK9Legs();
+            spawnSandboxProps(4);
+            spawnRogueDrones(2);
+        });
+
+        const devDrawer = document.getElementById('devDrawer');
+        document.getElementById('toggleDevDrawerBtn').addEventListener('click', () => {
+            devDrawer.classList.toggle('hidden');
+        });
+        document.getElementById('closeDevDrawerBtn').addEventListener('click', () => {
+            devDrawer.classList.add('hidden');
+        });
+
+        function setSliderValues(rec, pow, grav) {
+            sim.recoilMult = rec;
+            sim.powerMult = pow;
+            sim.gravityMult = grav;
+            document.getElementById('recoilSlider').value = rec;
+            document.getElementById('powerSlider').value = pow;
+            document.getElementById('gravSlider').value = grav;
+            document.getElementById('recoilValLabel').textContent = `${rec.toFixed(2)}x`;
+            document.getElementById('powerValLabel').textContent = `${pow.toFixed(2)}x`;
+            document.getElementById('gravValLabel').textContent = `${grav.toFixed(1)}G`;
+            document.getElementById('recoilStatText').textContent = `${rec.toFixed(1)}x`;
+            document.getElementById('gravStatText').textContent = `${grav.toFixed(1)}G`;
+        }
+
+        document.getElementById('recoilSlider').addEventListener('input', (e) => {
+            setSliderValues(parseFloat(e.target.value), sim.powerMult, sim.gravityMult);
+        });
+        document.getElementById('powerSlider').addEventListener('input', (e) => {
+            setSliderValues(sim.recoilMult, parseFloat(e.target.value), sim.gravityMult);
+        });
+        document.getElementById('gravSlider').addEventListener('input', (e) => {
+            setSliderValues(sim.recoilMult, sim.powerMult, parseFloat(e.target.value));
+        });
+
+        document.getElementById('spawnCratesBtn').addEventListener('click', () => spawnSandboxProps(4));
+        document.getElementById('spawnDronesBtn').addEventListener('click', () => spawnRogueDrones(2));
+        document.getElementById('spawnWaveBtn').addEventListener('click', () => {
+            spawnSandboxProps(3);
+            spawnRogueDrones(2);
+        });
+        document.getElementById('repairK9Btn').addEventListener('click', () => {
+            k9.hp = k9.maxHp;
+            k9.heat = 0;
+            k9.overheated = false;
+            spawnParticles(k9.x, k9.y, '#39ff14', 20, 200, false);
+        });
+        document.getElementById('resetArenaBtn').addEventListener('click', () => {
+            props = [];
+            drones = [];
+            enemyLasers = [];
+            scorchMarks = [];
+        });
+
+        document.getElementById('waveToggleBtn').addEventListener('click', (e) => {
+            sim.combatWaves = !sim.combatWaves;
+            e.target.textContent = `COMBAT WAVES: ${sim.combatWaves ? 'ON' : 'OFF'}`;
+        });
+
+        document.getElementById('muteBtn').addEventListener('click', (e) => {
+            audio.init();
+            const muted = audio.toggleMute();
+            e.target.textContent = `SFX: ${muted ? 'OFF' : 'ON'}`;
+        });
+
+        function cycleDevPrompt() {
+            sim.devPromptIndex = (sim.devPromptIndex + 1) % DEV_PROMPTS.length;
+            const entry = DEV_PROMPTS[sim.devPromptIndex];
+            document.getElementById('devPromptText').textContent = entry.text;
+            entry.apply();
+        }
+
+        document.getElementById('triggerDevBugBtn').addEventListener('click', cycleDevPrompt);
+
+        // Mobile Touch Buttons
+        const mLeft = document.getElementById('mLeftBtn');
+        const mRight = document.getElementById('mRightBtn');
+        const mBrace = document.getElementById('mBraceBtn');
+        const mFire = document.getElementById('mFireBtn');
+
+        mLeft.addEventListener('touchstart', (e) => { e.preventDefault(); keys['KeyA'] = true; });
+        mLeft.addEventListener('touchend', () => { keys['KeyA'] = false; });
+        mRight.addEventListener('touchstart', (e) => { e.preventDefault(); keys['KeyD'] = true; });
+        mRight.addEventListener('touchend', () => { keys['KeyD'] = false; });
+        mBrace.addEventListener('touchstart', (e) => { e.preventDefault(); keys['KeyS'] = true; });
+        mBrace.addEventListener('touchend', () => { keys['KeyS'] = false; });
+        document.getElementById('mJumpBtn').addEventListener('touchstart', (e) => { e.preventDefault(); triggerK9Jump(); });
+        mFire.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            audio.init();
+            if (!k9.overheated) k9.charging = true;
+        });
+        mFire.addEventListener('touchend', () => {
+            if (k9.charging) fireRailgun();
+        });
+
+        // ==========================================
+        // 7. MAIN PHYSICS & IK UPDATE LOOP
+        // ==========================================
+        function update(rawDt) {
+            const dt = Math.min(rawDt, 0.04);
+
+            if (sim.hitStop > 0) {
+                sim.hitStop -= dt;
+                return;
+            }
+
+            if (sim.screenShake > 0) {
+                sim.screenShake = Math.max(0, sim.screenShake - dt * 38);
+            }
+
+            if (!sim.started) {
+                // Idle breathing animation on boot overlay
+                k9.tailPhase += dt * 4;
+                k9.y = getTerrainHeight(k9.x) - k9.rideHeight + Math.sin(k9.tailPhase * 0.7) * 2;
+                initK9Legs();
+                return;
+            }
+
+            // Dev Prompt Auto-Cycle
+            sim.devPromptTimer -= dt;
+            if (sim.devPromptTimer <= 0) {
+                sim.devPromptTimer = 18.0;
+                cycleDevPrompt();
+            }
+
+            // Combat Wave Auto-Spawner
+            if (sim.combatWaves && drones.length < 3) {
+                sim.waveTimer -= dt;
+                if (sim.waveTimer <= 0) {
+                    sim.waveTimer = 5.5;
+                    spawnRogueDrones(1 + Math.floor(Math.random() * 2));
+                    if (props.length < 3) spawnSandboxProps(2);
+                }
+            }
+
+            // Timers
+            if (k9.dashTimer > 0) k9.dashTimer = Math.max(0, k9.dashTimer - dt);
+            if (k9.dashCooldown > 0) k9.dashCooldown = Math.max(0, k9.dashCooldown - dt);
+            if (k9.invulnTimer > 0) k9.invulnTimer = Math.max(0, k9.invulnTimer - dt);
+            k9.turretRecoilOffset *= Math.pow(0.02, dt);
+
+            // Heat dissipation
+            const coolRate = k9.overheated ? 26 : 16;
+            k9.heat = Math.max(0, k9.heat - coolRate * dt);
+            if (k9.overheated && k9.heat <= 15) {
+                k9.overheated = false;
+            }
+
+            // Railgun Charging
+            if (k9.charging && !k9.overheated) {
+                k9.charge = Math.min(1.0, k9.charge + dt * 0.95);
+                audio.updateCharge(k9.charge);
+                sim.screenShake = Math.max(sim.screenShake, k9.charge * 3.2);
+                if (Math.random() < k9.charge * 0.6) {
+                    const pX = k9.x + Math.cos(k9.turretAngle) * 55;
+                    const pY = (k9.y - 18) + Math.sin(k9.turretAngle) * 55;
+                    spawnParticles(pX + (Math.random() - 0.5) * 30, pY + (Math.random() - 0.5) * 30, '#00f3ff', 1, 50, false);
+                }
+            } else {
+                audio.stopCharge();
+            }
+
+            // K9 Horizontal Movement & Bracing
+            k9.bracing = Boolean(keys['KeyS'] || keys['ArrowDown']);
+            let moveDir = 0;
+            if (keys['KeyA'] || keys['ArrowLeft']) moveDir -= 1;
+            if (keys['KeyD'] || keys['ArrowRight']) moveDir += 1;
+
+            // Face cursor or movement direction
+            if (Math.abs(mouse.x - k9.x) > 12) {
+                k9.facing = mouse.x >= k9.x ? 1 : -1;
+            } else if (moveDir !== 0) {
+                k9.facing = moveDir;
+            }
+
+            const maxRunSpeed = k9.bracing ? 90 : 390;
+            if (k9.dashTimer <= 0) {
+                if (moveDir !== 0) {
+                    const accel = k9.grounded ? 2600 : 1200;
+                    k9.vx += moveDir * accel * dt;
+                    if (Math.abs(k9.vx) > maxRunSpeed && k9.grounded) {
+                        k9.vx = moveDir * maxRunSpeed;
+                    }
+                } else {
+                    // Ground friction (extra high when claws are anchored!)
+                    const friction = k9.grounded ? (k9.bracing ? 0.0005 : 0.008) : 0.65;
+                    k9.vx *= Math.pow(friction, dt);
+                }
+            }
+
+            // Gravity & Vertical Kinematics
+            const gravity = sim.baseGravity * sim.gravityMult;
+            k9.vy += gravity * dt;
+
+            k9.x += k9.vx * dt;
+            k9.y += k9.vy * dt;
+
+            // Keep K9 inside Arena Walls
+            const wallPad = 48;
+            if (k9.x < wallPad) { k9.x = wallPad; k9.vx = Math.max(0, k9.vx); }
+            if (k9.x > width - wallPad) { k9.x = width - wallPad; k9.vx = Math.min(0, k9.vx); }
+
+            // Ground Suspension & Terrain Alignment
+            const groundY = getTerrainHeight(k9.x);
+            const normal = getTerrainNormal(k9.x);
+            const targetRideHeight = k9.bracing ? 38 : 54;
+            k9.rideHeight += (targetRideHeight - k9.rideHeight) * Math.min(1, dt * 16);
+
+            const targetBodyY = groundY - k9.rideHeight;
+
+            if (k9.y >= targetBodyY && k9.vy >= -40) {
+                k9.y = targetBodyY;
+                k9.vy = 0;
+                k9.grounded = true;
+                k9.jumpsLeft = 2;
+                k9.targetPitch = normal.angle * 0.75 + (k9.bracing ? -0.08 * k9.facing : 0);
+            } else {
+                k9.grounded = false;
+                k9.targetPitch = Math.max(-0.45, Math.min(0.45, k9.vy * 0.0006 * k9.facing));
+            }
+
+            k9.bodyPitch += (k9.targetPitch - k9.bodyPitch) * Math.min(1, dt * 14);
+
+            // Turret Aiming Angle
+            const pivotX = k9.x;
+            const pivotY = k9.y - 18;
+            k9.turretAngle = Math.atan2(mouse.y - pivotY, mouse.x - pivotX);
+
+            // ==========================================
+            // QUADRUPED PROCEDURAL GAIT & IK STEPPING
+            // ==========================================
+            k9.tailPhase += dt * (4 + Math.abs(k9.vx) * 0.02);
+
+            if (k9.grounded) {
+                const strideReach = Math.max(-45, Math.min(45, k9.vx * 0.16));
+                const stepTriggerDist = k9.bracing ? 22 : 34;
+
+                k9.legs.forEach((leg, idx) => {
+                    const hipWorldX = k9.x + Math.cos(k9.bodyPitch) * (leg.hipOffsetX * k9.facing);
+                    const idealX = hipWorldX + strideReach + (leg.isRight ? 6 : -6) * k9.facing;
+                    const idealY = getTerrainHeight(idealX);
+
+                    if (leg.stepping) {
+                        leg.stepProgress += dt * (7.5 + Math.abs(k9.vx) * 0.022);
+                        if (leg.stepProgress >= 1) {
+                            leg.stepProgress = 1;
+                            leg.stepping = false;
+                            leg.footX = leg.stepTargetX;
+                            leg.footY = leg.stepTargetY;
+                            if (Math.abs(k9.vx) > 25) audio.playStep(k9.bracing);
+                        } else {
+                            const t = leg.stepProgress;
+                            const smoothT = t * t * (3 - 2 * t);
+                            const arcLift = Math.sin(t * Math.PI) * (k9.bracing ? 10 : 22);
+                            leg.footX = leg.stepStartX + (leg.stepTargetX - leg.stepStartX) * smoothT;
+                            leg.footY = leg.stepStartY + (leg.stepTargetY - leg.stepStartY) * smoothT - arcLift;
+                        }
+                    } else {
+                        // Check if partner diagonal leg is currently stepping so gait alternates naturally
+                        const partnerIdx = (idx + 1) % 4;
+                        const partnerStepping = k9.legs[partnerIdx].stepping;
+                        const distFromIdeal = Math.abs(leg.footX - idealX);
+
+                        if (!partnerStepping && distFromIdeal > stepTriggerDist) {
+                            leg.stepping = true;
+                            leg.stepProgress = 0;
+                            leg.stepStartX = leg.footX;
+                            leg.stepStartY = leg.footY;
+                            leg.stepTargetX = idealX;
+                            leg.stepTargetY = idealY;
+                        } else {
+                            // Keep planted foot glued to ground height
+                            leg.footY = getTerrainHeight(leg.footX);
+                        }
+                    }
+                });
+            } else {
+                // Airborne leg tuck pose
+                k9.legs.forEach((leg, idx) => {
+                    leg.stepping = false;
+                    const hipX = k9.x + (leg.hipOffsetX * k9.facing);
+                    const targetAirX = hipX - k9.vx * 0.04 + (idx % 2 === 0 ? 8 : -8);
+                    const targetAirY = k9.y + 34 + Math.sin(k9.tailPhase + idx) * 4;
+                    leg.footX += (targetAirX - leg.footX) * Math.min(1, dt * 12);
+                    leg.footY += (targetAirY - leg.footY) * Math.min(1, dt * 12);
+                });
+            }
+
+            // ==========================================
+            // UPDATE PROPS, DRONES, LASERS & PARTICLES
+            // ==========================================
+            for (let i = props.length - 1; i >= 0; i--) {
+                const p = props[i];
+                p.vy += gravity * dt;
+                p.x += p.vx * dt;
+                p.y += p.vy * dt;
+                p.angle += p.vAngle * dt;
+                p.vAngle *= Math.pow(0.15, dt);
+
+                // Arena walls
+                if (p.x < p.size) { p.x = p.size; p.vx *= -0.5; }
+                if (p.x > width - p.size) { p.x = width - p.size; p.vx *= -0.5; }
+
+                // Floor collision
+                const floorY = getTerrainHeight(p.x) - p.size;
+                if (p.y >= floorY) {
+                    p.y = floorY;
+                    if (p.vy > 120) p.vy *= -0.35;
+                    else p.vy = 0;
+                    p.vx *= Math.pow(0.02, dt);
+                    p.angle *= Math.pow(0.05, dt);
+                }
+
+                if (p.hp <= 0) {
+                    if (p.type === 'barrel') {
+                        triggerExplosion(p.x, p.y, 165, 140);
+                    } else {
+                        audio.playStep(true);
+                        spawnParticles(p.x, p.y, '#00f3ff', 16, 260, true);
+                    }
+                    sim.kills++;
+                    props.splice(i, 1);
+                }
+            }
+
+            // Rogue Security Drones
+            for (let i = drones.length - 1; i >= 0; i--) {
+                const dr = drones[i];
+                dr.hoverOffset += dt * 3.5;
+
+                const targetX = k9.x + (dr.x > k9.x ? 260 : -260);
+                const targetY = Math.min(getTerrainHeight(dr.x) - 130, k9.y - 135 + Math.sin(dr.hoverOffset) * 28);
+
+                dr.vx += (targetX - dr.x) * 2.4 * dt;
+                dr.vy += (targetY - dr.y) * 3.2 * dt;
+                dr.vx *= Math.pow(0.25, dt);
+                dr.vy *= Math.pow(0.25, dt);
+
+                dr.x += dr.vx * dt;
+                dr.y += dr.vy * dt;
+
+                // Drone Attack
+                dr.shootTimer -= dt;
+                if (dr.shootTimer <= 0 && dr.hp > 0) {
+                    dr.shootTimer = 2.6 + Math.random() * 1.2;
+                    const aimA = Math.atan2((k9.y - 10) - dr.y, k9.x - dr.x);
+                    enemyLasers.push({
+                        x: dr.x,
+                        y: dr.y,
+                        vx: Math.cos(aimA) * 440,
+                        vy: Math.sin(aimA) * 440,
+                        life: 3.0
+                    });
+                }
+
+                if (dr.hp <= 0) {
+                    triggerExplosion(dr.x, dr.y, 110, 60);
+                    sim.kills++;
+                    drones.splice(i, 1);
+                }
+            }
+
+            // Enemy Lasers
+            for (let i = enemyLasers.length - 1; i >= 0; i--) {
+                const l = enemyLasers[i];
+                l.x += l.vx * dt;
+                l.y += l.vy * dt;
+                l.life -= dt;
+
+                if (Math.hypot(l.x - k9.x, l.y - (k9.y - 10)) < 32) {
+                    enemyLasers.splice(i, 1);
+                    if (k9.invulnTimer <= 0 && k9.dashTimer <= 0) {
+                        const dmg = k9.bracing ? 5 : 10;
+                        k9.hp = Math.max(0, k9.hp - dmg);
+                        k9.invulnTimer = 0.45;
+                        spawnParticles(k9.x, k9.y - 10, '#ff2a55', 10, 200, true);
+                        if (k9.hp <= 0) {
+                            // Auto-reboot chassis at 100% in sandbox simulation
+                            triggerExplosion(k9.x, k9.y, 120, 0);
+                            k9.hp = k9.maxHp;
+                            k9.vy = -450;
+                        }
+                    }
+                    continue;
+                }
+
+                if (l.life <= 0 || l.y >= getTerrainHeight(l.x)) {
+                    spawnParticles(l.x, l.y, '#ff2a55', 4, 120, true);
+                    enemyLasers.splice(i, 1);
+                }
+            }
+
+            // Beams, Shockwaves & Particles
+            for (let i = beams.length - 1; i >= 0; i--) {
+                beams[i].life -= dt;
+                if (beams[i].life <= 0) beams.splice(i, 1);
+            }
+
+            for (let i = shockwaves.length - 1; i >= 0; i--) {
+                const sw = shockwaves[i];
+                sw.life -= dt;
+                const progress = 1 - sw.life / sw.maxLife;
+                sw.radius = 8 + (sw.maxRadius - 8) * (1 - Math.pow(1 - progress, 3));
+                if (sw.life <= 0) shockwaves.splice(i, 1);
+            }
+
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                if (p.gravity) p.vy += gravity * 0.65 * dt;
+                p.x += p.vx * dt;
+                p.y += p.vy * dt;
+                p.life -= dt;
+                if (p.life <= 0) particles.splice(i, 1);
+            }
+
+            updateHUD();
+        }
+
+        function updateHUD() {
+            document.getElementById('hpText').textContent = `${Math.round(k9.hp)}%`;
+            document.getElementById('hpBar').style.width = `${(k9.hp / k9.maxHp) * 100}%`;
+
+            const displayCap = k9.charging ? Math.round(k9.charge * 100) : Math.round(k9.heat);
+            document.getElementById('capLabel').textContent = k9.overheated ? 'OVERHEAT [R]' : (k9.charging ? 'CHARGING' : 'HEAT SINK');
+            document.getElementById('capText').textContent = `${displayCap}%`;
+            document.getElementById('capBar').style.width = `${displayCap}%`;
+
+            const stanceEl = document.getElementById('stanceBadge');
+            if (k9.bracing && k9.grounded) {
+                stanceEl.textContent = 'STANCE: ANCHORED (88% RECOIL DAMP)';
+                stanceEl.className = 'text-[10px] font-bold text-amber-400';
+            } else if (!k9.grounded) {
+                stanceEl.textContent = 'STANCE: AIRBORNE (RECOIL THRUST)';
+                stanceEl.className = 'text-[10px] font-bold text-fuchsia-400';
+            } else {
+                stanceEl.textContent = 'STANCE: MOBILE';
+                stanceEl.className = 'text-[10px] font-bold text-cyan-300';
+            }
+
+            document.getElementById('killsText').textContent = String(sim.kills).padStart(2, '0');
+        }
+
+        // ==========================================
+        // 8. RENDERING PIPELINE (ARTICULATED K9 + RAILGUN)
+        // ==========================================
+        function draw() {
+            ctx.save();
+
+            // Deep Cyberpunk Testing Chamber Background
+            ctx.fillStyle = '#07090f';
+            ctx.fillRect(0, 0, width, height);
+
+            // Screen Shake
+            if (sim.screenShake > 0) {
+                ctx.translate(
+                    (Math.random() - 0.5) * sim.screenShake,
+                    (Math.random() - 0.5) * sim.screenShake
+                );
+            }
+
+            // Background Architectural Grid & Testing Bay Markings
+            drawFacilityBackground();
+
+            // Terrain Floor & Hazard Stripes
+            drawTerrain();
+
+            // Scorch Marks on Floor
+            scorchMarks.forEach(sm => {
+                ctx.save();
+                ctx.fillStyle = `rgba(255, 120, 0, ${sm.alpha * 0.35})`;
+                ctx.beginPath();
+                ctx.ellipse(sm.x, sm.y, sm.radius, sm.radius * 0.35, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            });
+
+            // Physics Crates & Explosive Barrels
+            drawProps();
+
+            // Rogue Security Drones
+            drawDrones();
+
+            // Laser Sightline & Trajectory Prediction
+            drawLaserSight();
+
+            // Articulated K9 Robotic Dog + Dorsal Railgun
+            drawK9Unit();
+
+            // Enemy Lasers
+            enemyLasers.forEach(l => {
+                ctx.save();
+                ctx.strokeStyle = '#ff2a55';
+                ctx.shadowBlur = 10;
+                ctx.shadowColor = '#ff2a55';
+                ctx.lineWidth = 4;
+                ctx.beginPath();
+                ctx.moveTo(l.x, l.y);
+                ctx.lineTo(l.x - l.vx * 0.035, l.y - l.vy * 0.035);
+                ctx.stroke();
+                ctx.restore();
+            });
+
+            // Hyper-Velocity Railgun Beams
+            beams.forEach(b => {
+                const alpha = b.life / b.maxLife;
+                ctx.save();
+                ctx.lineCap = 'round';
+
+                // Outer Neon Plasma Glow
+                ctx.strokeStyle = `rgba(0, 243, 255, ${alpha * 0.55})`;
+                ctx.shadowBlur = 28;
+                ctx.shadowColor = '#00f3ff';
+                ctx.lineWidth = b.width * alpha * 1.6;
+                ctx.beginPath();
+                ctx.moveTo(b.x1, b.y1);
+                ctx.lineTo(b.x2, b.y2);
+                ctx.stroke();
+
+                // Inner White-Hot Core
+                ctx.strokeStyle = `rgba(255, 255, 255, ${alpha})`;
+                ctx.lineWidth = Math.max(2, b.width * alpha * 0.45);
+                ctx.beginPath();
+                ctx.moveTo(b.x1, b.y1);
+                ctx.lineTo(b.x2, b.y2);
+                ctx.stroke();
+                ctx.restore();
+            });
+
+            // Shockwaves
+            shockwaves.forEach(sw => {
+                const alpha = sw.life / sw.maxLife;
+                ctx.save();
+                ctx.strokeStyle = sw.color;
+                ctx.globalAlpha = alpha;
+                ctx.lineWidth = 3 * alpha;
+                ctx.beginPath();
+                ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.restore();
+            });
+
+            // Particles
+            particles.forEach(p => {
+                ctx.save();
+                ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+                ctx.fillStyle = p.color;
+                ctx.shadowBlur = 8;
+                ctx.shadowColor = p.color;
+                ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+                ctx.restore();
+            });
+
+            ctx.restore();
+        }
+
+        function drawFacilityBackground() {
+            const step = 64;
+            ctx.strokeStyle = 'rgba(0, 243, 255, 0.055)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            for (let x = 0; x < width; x += step) {
+                ctx.moveTo(x, 0);
+                ctx.lineTo(x, height);
+            }
+            for (let y = 0; y < height; y += step) {
+                ctx.moveTo(0, y);
+                ctx.lineTo(width, y);
+            }
+            ctx.stroke();
+
+            // Subtle Background Stencil Watermark
+            ctx.save();
+            ctx.fillStyle = 'rgba(0, 243, 255, 0.045)';
+            ctx.font = '900 54px "Orbitron", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('BALLISTICS BAY // 04', width * 0.5, height * 0.36);
+            ctx.restore();
+        }
+
+        function drawTerrain() {
+            ctx.save();
+            ctx.beginPath();
+            ctx.moveTo(0, height);
+            for (let x = 0; x <= width; x += 12) {
+                ctx.lineTo(x, getTerrainHeight(x));
+            }
+            ctx.lineTo(width, height);
+            ctx.closePath();
+
+            const grad = ctx.createLinearGradient(0, height - 180, 0, height);
+            grad.addColorStop(0, '#0f172a');
+            grad.addColorStop(1, '#04060c');
+            ctx.fillStyle = grad;
+            ctx.fill();
+
+            // Glowing Neon Surface Edge
+            ctx.beginPath();
+            for (let x = 0; x <= width; x += 12) {
+                const y = getTerrainHeight(x);
+                if (x === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            }
+            ctx.strokeStyle = '#00f3ff';
+            ctx.shadowBlur = 12;
+            ctx.shadowColor = '#00f3ff';
+            ctx.lineWidth = 3;
+            ctx.stroke();
+            ctx.restore();
+        }
+
+        function drawProps() {
+            props.forEach(p => {
+                ctx.save();
+                ctx.translate(p.x, p.y);
+                ctx.rotate(p.angle);
+
+                if (p.type === 'barrel') {
+                    // Volatile Plasma Barrel
+                    ctx.fillStyle = '#2a0812';
+                    ctx.strokeStyle = '#ff2a55';
+                    ctx.shadowBlur = 10;
+                    ctx.shadowColor = '#ff2a55';
+                    ctx.lineWidth = 2;
+                    ctx.fillRect(-p.size * 0.75, -p.size, p.size * 1.5, p.size * 2);
+                    ctx.strokeRect(-p.size * 0.75, -p.size, p.size * 1.5, p.size * 2);
+
+                    ctx.fillStyle = '#ffaa00';
+                    ctx.fillRect(-p.size * 0.75, -4, p.size * 1.5, 8);
+                } else {
+                    // Reinforced Cybernetic Crate
+                    ctx.fillStyle = '#0b192c';
+                    ctx.strokeStyle = '#00f3ff';
+                    ctx.lineWidth = 2;
+                    ctx.fillRect(-p.size, -p.size, p.size * 2, p.size * 2);
+                    ctx.strokeRect(-p.size, -p.size, p.size * 2, p.size * 2);
+
+                    ctx.beginPath();
+                    ctx.moveTo(-p.size, -p.size);
+                    ctx.lineTo(p.size, p.size);
+                    ctx.moveTo(p.size, -p.size);
+                    ctx.lineTo(-p.size, p.size);
+                    ctx.strokeStyle = 'rgba(0, 243, 255, 0.35)';
+                    ctx.stroke();
+                }
+
+                ctx.restore();
+            });
+        }
+
+        function drawDrones() {
+            drones.forEach(dr => {
+                ctx.save();
+                ctx.translate(dr.x, dr.y);
+
+                // Hover Thruster Glow
+                ctx.fillStyle = 'rgba(255, 42, 85, 0.25)';
+                ctx.beginPath();
+                ctx.arc(0, 8, 18, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Armored Hexagonal Drone Chassis
+                ctx.fillStyle = '#140b18';
+                ctx.strokeStyle = '#ff2a55';
+                ctx.shadowBlur = 12;
+                ctx.shadowColor = '#ff2a55';
+                ctx.lineWidth = 2.5;
+                ctx.beginPath();
+                ctx.moveTo(-22, -6);
+                ctx.lineTo(-10, -16);
+                ctx.lineTo(10, -16);
+                ctx.lineTo(22, -6);
+                ctx.lineTo(14, 12);
+                ctx.lineTo(-14, 12);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+
+                // Glowing Cyclops Sensor Eye
+                ctx.fillStyle = '#ffaa00';
+                ctx.beginPath();
+                ctx.arc(0, -2, 5.5, 0, Math.PI * 2);
+                ctx.fill();
+
+                // HP Bar above Drone
+                const hpPct = Math.max(0, dr.hp / dr.maxHp);
+                ctx.fillStyle = '#1f2937';
+                ctx.fillRect(-18, -25, 36, 4);
+                ctx.fillStyle = '#ff2a55';
+                ctx.fillRect(-18, -25, 36 * hpPct, 4);
+
+                ctx.restore();
+            });
+        }
+
+        function drawLaserSight() {
+            if (!sim.started) return;
+            const pivotX = k9.x;
+            const pivotY = k9.y - 18;
+            const dirX = Math.cos(k9.turretAngle);
+            const dirY = Math.sin(k9.turretAngle);
+            const startX = pivotX + dirX * 66;
+            const startY = pivotY + dirY * 66;
+
+            let endX = startX;
+            let endY = startY;
+            for (let d = 0; d < 1200; d += 12) {
+                endX = startX + dirX * d;
+                endY = startY + dirY * d;
+                if (endX < 0 || endX > width || endY < 0 || endY >= getTerrainHeight(endX)) break;
+            }
+
+            ctx.save();
+            ctx.strokeStyle = k9.charging
+                ? `rgba(0, 243, 255, ${0.35 + k9.charge * 0.55})`
+                : 'rgba(255, 42, 85, 0.35)';
+            ctx.lineWidth = k9.charging ? 1.5 + k9.charge * 2 : 1.2;
+            ctx.setLineDash([6, 6]);
+            ctx.beginPath();
+            ctx.moveTo(startX, startY);
+            ctx.lineTo(endX, endY);
+            ctx.stroke();
+
+            // Target Reticle Dot
+            ctx.fillStyle = k9.charging ? '#00f3ff' : '#ff2a55';
+            ctx.beginPath();
+            ctx.arc(endX, endY, k9.charging ? 4 + k9.charge * 4 : 3.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
+
+        function drawK9Unit() {
+            const cosP = Math.cos(k9.bodyPitch);
+            const sinP = Math.sin(k9.bodyPitch);
+
+            // Helper to draw a single articulated 2-bone IK leg
+            const renderLeg = (leg, isBackLayer) => {
+                const localHipX = leg.hipOffsetX * k9.facing;
+                const localHipY = 6;
+                const hipX = k9.x + localHipX * cosP - localHipY * sinP;
+                const hipY = k9.y + localHipX * sinP + localHipY * cosP;
+
+                // Dog-like reverse-knee (digitigrade) bend direction
+                const bendDir = leg.isFront ? k9.facing : -k9.facing;
+                const ik = solveTwoBoneIK(hipX, hipY, leg.footX, leg.footY, 27, 30, bendDir);
+
+                ctx.save();
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+
+                // Upper Thigh Strut
+                ctx.strokeStyle = isBackLayer ? '#1e293b' : '#475569';
+                ctx.lineWidth = 8;
+                ctx.beginPath();
+                ctx.moveTo(hipX, hipY);
+                ctx.lineTo(ik.jointX, ik.jointY);
+                ctx.stroke();
+
+                // Lower Shin Hydraulic Piston
+                ctx.strokeStyle = isBackLayer ? '#334155' : '#94a3b8';
+                ctx.lineWidth = 5;
+                ctx.beginPath();
+                ctx.moveTo(ik.jointX, ik.jointY);
+                ctx.lineTo(ik.endX, ik.endY);
+                ctx.stroke();
+
+                // Glowing Knee Actuator Joint
+                ctx.fillStyle = isBackLayer ? '#0284c7' : '#00f3ff';
+                ctx.beginPath();
+                ctx.arc(ik.jointX, ik.jointY, 4, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Ground-Anchored Cyber Paw / Claws
+                ctx.fillStyle = k9.bracing && k9.grounded ? '#ffaa00' : '#00f3ff';
+                ctx.beginPath();
+                ctx.arc(ik.endX, ik.endY, k9.bracing ? 5.5 : 4, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.restore();
+            };
+
+            // 1. Render Far-Side Legs First (Depth Layering)
+            k9.legs.filter(l => !l.isRight).forEach(l => renderLeg(l, true));
+
+            // 2. Render Cybernetic Dog Chassis, Head & Tail
+            ctx.save();
+            ctx.translate(k9.x, k9.y);
+            ctx.rotate(k9.bodyPitch);
+
+            // Wagging / Stabilizing Cyber-Tail
+            const tailBaseX = -40 * k9.facing;
+            const tailBaseY = -6;
+            const tailWag = Math.sin(k9.tailPhase) * 0.35;
+            const tailTipX = tailBaseX - Math.cos(tailWag) * 28 * k9.facing;
+            const tailTipY = tailBaseY - 14 + Math.sin(tailWag) * 14;
+            ctx.strokeStyle = '#00f3ff';
+            ctx.lineWidth = 3.5;
+            ctx.beginPath();
+            ctx.moveTo(tailBaseX, tailBaseY);
+            ctx.lineTo(tailTipX, tailTipY);
+            ctx.stroke();
+
+            // Main Armored Torso Chassis (Spot / Blade Wolf inspired)
+            ctx.fillStyle = '#0f172a';
+            ctx.strokeStyle = k9.bracing ? '#ffaa00' : '#00f3ff';
+            ctx.shadowBlur = 12;
+            ctx.shadowColor = k9.bracing ? 'rgba(255,170,0,0.4)' : 'rgba(0,243,255,0.35)';
+            ctx.lineWidth = 2.5;
+
+            ctx.beginPath();
+            ctx.moveTo(-42 * k9.facing, -10);
+            ctx.lineTo(36 * k9.facing, -12);
+            ctx.lineTo(44 * k9.facing, 4);
+            ctx.lineTo(26 * k9.facing, 13);
+            ctx.lineTo(-32 * k9.facing, 12);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+
+            // Yellow/Amber Industrial Hazard Stripe on Flank
+            ctx.fillStyle = '#ffaa00';
+            ctx.fillRect(-16 * k9.facing, -4, 32 * k9.facing, 5);
+
+            // Articulated Sensor Head & Glowing Visor
+            const headX = 46 * k9.facing;
+            const headY = -8;
+            ctx.fillStyle = '#1e293b';
+            ctx.strokeStyle = '#00f3ff';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(headX - 8 * k9.facing, headY - 8);
+            ctx.lineTo(headX + 16 * k9.facing, headY - 4);
+            ctx.lineTo(headX + 18 * k9.facing, headY + 6);
+            ctx.lineTo(headX - 4 * k9.facing, headY + 8);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+
+            // Expressive Neon Optic Visor
+            ctx.fillStyle = k9.overheated ? '#ff2a55' : (k9.charging ? '#ffaa00' : '#00f3ff');
+            ctx.shadowBlur = 10;
+            ctx.shadowColor = ctx.fillStyle;
+            ctx.fillRect(headX + 6 * k9.facing, headY - 3, 9 * k9.facing, 4);
+
+            ctx.restore();
+
+            // 3. Render Near-Side Legs
+            k9.legs.filter(l => l.isRight).forEach(l => renderLeg(l, false));
+
+            // 4. Render Massive Dorsal-Mounted Electromagnetic Railgun Turret
+            drawDorsalRailgun();
+        }
+
+        function drawDorsalRailgun() {
+            const pivotX = k9.x;
+            const pivotY = k9.y - 18;
+
+            ctx.save();
+            ctx.translate(pivotX, pivotY);
+
+            // Turret Gimbal Mount
+            ctx.fillStyle = '#1e293b';
+            ctx.strokeStyle = '#94a3b8';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(0, 4, 11, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.rotate(k9.turretAngle);
+            // Apply physical slide recoil kickback
+            ctx.translate(-k9.turretRecoilOffset, 0);
+
+            // Heavy Railgun Breech Housing
+            ctx.fillStyle = '#0b1120';
+            ctx.strokeStyle = '#e2e8f0';
+            ctx.lineWidth = 2;
+            ctx.fillRect(-24, -10, 44, 20);
+            ctx.strokeRect(-24, -10, 44, 20);
+
+            // Upper & Lower Electromagnetic Accelerator Rails
+            ctx.fillStyle = '#334155';
+            ctx.strokeStyle = '#00f3ff';
+            ctx.lineWidth = 1.5;
+            // Top Rail
+            ctx.fillRect(16, -9, 52, 5.5);
+            ctx.strokeRect(16, -9, 52, 5.5);
+            // Bottom Rail
+            ctx.fillRect(16, 3.5, 52, 5.5);
+            ctx.strokeRect(16, 3.5, 52, 5.5);
+
+            // Glowing Capacitor Coils along the Barrel
+            const coilCount = 4;
+            for (let c = 0; c < coilCount; c++) {
+                const cx = 22 + c * 11;
+                const active = k9.charging && k9.charge >= (c / coilCount);
+                ctx.fillStyle = active ? '#00f3ff' : (k9.overheated ? '#ff2a55' : '#1e293b');
+                if (active) {
+                    ctx.shadowBlur = 12;
+                    ctx.shadowColor = '#00f3ff';
+                } else {
+                    ctx.shadowBlur = 0;
+                }
+                ctx.fillRect(cx, -3, 6, 6);
+            }
+
+            // Muzzle Plasma Charge Orb
+            if (k9.charging && k9.charge > 0.05) {
+                const orbRadius = 3 + k9.charge * 9;
+                ctx.fillStyle = '#ffffff';
+                ctx.shadowBlur = 22;
+                ctx.shadowColor = '#00f3ff';
+                ctx.beginPath();
+                ctx.arc(70, 0, orbRadius, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            ctx.restore();
+        }
+
+        // ==========================================
+        // 9. BOOTSTRAP ANIMATION LOOP ON WINDOW LOAD
+        // ==========================================
+        let lastTimestamp = 0;
+        function simLoop(timestamp) {
+            const dt = (timestamp - lastTimestamp) / 1000 || 0.016;
+            lastTimestamp = timestamp;
+
+            update(dt);
+            draw();
+
+            requestAnimationFrame(simLoop);
+        }
+
+        window.onload = function () {
+            initK9Legs();
+            lastTimestamp = performance.now();
+            requestAnimationFrame(simLoop);
+        };
+    </script>
+</body>
+</html>
